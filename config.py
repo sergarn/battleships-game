@@ -18,9 +18,9 @@ CELL_SIZE: int = 56          # pixel size of one cell (was 48 — enlarged for r
 BOARD_W: int = CELL_SIZE * GRID_COLS   # width of one playing field
 BOARD_H: int = CELL_SIZE * GRID_ROWS   # height of one playing field
 
-GUTTER_W: int = 200          # horizontal gap between the two boards (menu area)
-STATUS_H: int = 60           # height of the bottom status bar
-BOARD_MARGIN: int = 28       # space above/left of each board for A-J / 1-10 labels
+GUTTER_W: int = 240          # horizontal gap between the two boards (menu area)
+STATUS_H: int = 64           # height of the bottom status bar
+BOARD_MARGIN: int = 36       # space above/left of each board for A-J / 1-10 labels
 
 CANVAS_W: int = BOARD_W * 2 + GUTTER_W + BOARD_MARGIN
 CANVAS_H: int = BOARD_H + STATUS_H + BOARD_MARGIN
@@ -37,26 +37,35 @@ SHIP_CATALOGUE: list[tuple[int, int]] = [
 
 # ─── Colours ──────────────────────────────────────────────────────────────────
 
-# Backgrounds
-C_BG          = "#0a1929"   # window / canvas background
-C_MENU_BG     = "#0b1f33"   # main-menu overlay
-C_BOARD_P1    = "#d6f0ff"   # player-1 board fill
-C_BOARD_P2    = "#fff8dc"   # player-2 board fill
-C_GUTTER_BG   = "#0a1929"   # gap between boards
+# Backgrounds — deep-space theme
+C_BG          = "#070b18"   # window / canvas background (deep space)
+C_BG_NEBULA   = "#141033"   # subtle nebula glow patches
+C_MENU_BG     = "#0b1230"   # main-menu overlay
+C_BOARD_P1    = "#0e2a4a"   # player-1 board fill (radar blue)
+C_BOARD_P2    = "#2a1640"   # player-2 board fill (radar purple)
+C_GUTTER_BG   = "#070b18"   # gap between boards
+C_BOARD_GLOW  = "#13335c"   # outer glow / frame around each board
+
+# Stars
+C_STAR_DIM    = "#3a4a6b"
+C_STAR_BRIGHT = "#e8f4ff"
 
 # Grid lines
-C_GRID        = "#1976d2"
+C_GRID        = "#2f6fb0"
 
-# Ships (visible after "Show ships" is pressed)
-C_SHIP_INTACT = "#e65100"   # ship cell, not yet hit
-C_SHIP_HIT    = "#2e7d32"   # ship cell that has been hit (and marked green)
+# Ships (visible after "Show ships" is pressed) — sprite palette
+C_SHIP_INTACT   = "#7a8a99"   # hull base colour, not yet hit
+C_SHIP_HIT      = "#3a7d44"   # hull colour once a cell is hit
+C_SHIP_DECK     = "#aab4bd"   # lighter deck stripe on the hull
+C_SHIP_OUTLINE  = "#2b333a"   # hull outline
+C_SHIP_WINDOW   = "#ffe082"   # little "window/light" dots on the hull
 
 # Shot markers
 C_MISS_OUTER  = "#ef5350"   # red ring — missed shot
 C_MISS_INNER  = "#ffffff"   # white dot inside miss ring
-C_HIT_CROSS   = "#1565c0"   # blue cross — hit shot
-C_HIT_GLOW    = "#90caf9"   # soft outline drawn behind a hit cross
-C_CELL_COORD  = "#5a8bb0"   # coordinate labels along board edges (A-J / 1-10)
+C_HIT_CROSS   = "#ff7043"   # orange-red cross — hit shot (explosion colour)
+C_HIT_GLOW    = "#ffd54f"   # soft glow drawn behind a hit cross
+C_CELL_COORD  = "#7fa8d9"   # coordinate labels along board edges (A-J / 1-10)
 
 # Text / UI
 C_TITLE       = "#4fc3f7"
@@ -97,6 +106,12 @@ class Difficulty:
     HARD   = "hard"     # hunt + direction locking
 
 DEFAULT_DIFFICULTY = Difficulty.MEDIUM
+
+# ─── Background starfield ─────────────────────────────────────────────────────
+
+STAR_COUNT       = 140   # number of background stars drawn behind the boards
+STAR_SEED        = 2024  # fixed seed so the starfield looks the same every run
+NEBULA_BLOB_COUNT = 5     # soft glow patches scattered behind the boards
 
 # ─── Game modes ───────────────────────────────────────────────────────────────
 

@@ -17,6 +17,7 @@ Transitions between screens are handled by ``App._show_*`` methods.
 
 from __future__ import annotations
 
+import random
 import tkinter as tk
 from tkinter import messagebox
 from typing import Optional
@@ -24,8 +25,9 @@ from typing import Optional
 from config import (
     GRID_COLS, GRID_ROWS, CELL_SIZE,
     BOARD_W, BOARD_H, GUTTER_W, STATUS_H, BOARD_MARGIN, CANVAS_W, CANVAS_H,
-    C_BG, C_MENU_BG, C_BOARD_P1, C_BOARD_P2, C_GUTTER_BG,
-    C_GRID, C_SHIP_INTACT, C_SHIP_HIT,
+    C_BG, C_BG_NEBULA, C_MENU_BG, C_BOARD_P1, C_BOARD_P2, C_GUTTER_BG, C_BOARD_GLOW,
+    C_STAR_DIM, C_STAR_BRIGHT,
+    C_GRID, C_SHIP_INTACT, C_SHIP_HIT, C_SHIP_DECK, C_SHIP_OUTLINE, C_SHIP_WINDOW,
     C_MISS_OUTER, C_MISS_INNER, C_HIT_CROSS, C_HIT_GLOW, C_CELL_COORD,
     C_TITLE, C_TITLE_SHAD, C_LABEL_FG, C_STATUS_FG,
     C_BTN_DEFAULT, C_BTN_HOVER,
@@ -36,6 +38,7 @@ from config import (
     FONT_TITLE, FONT_SUBTITLE, FONT_MENU_BTN, FONT_LABEL, FONT_STATUS, FONT_BTN,
     FONT_COORD,
     APP_TITLE, TITLE_TEXT, SUBTITLE_TEXT,
+    STAR_COUNT, STAR_SEED, NEBULA_BLOB_COUNT,
     GameMode, Difficulty,
 )
 from game import Game, EVT_MISS, EVT_HIT, EVT_SUNK, EVT_SUNK_ALL
@@ -100,6 +103,22 @@ class App:
         )
         self.canvas.pack()
 
+        # ── Space background: nebula glow + starfield ───────────────────────
+        self._draw_space_background()
+
+        # ── Glow frames behind each board (radar-panel look) ────────────────
+        glow = 6
+        self.canvas.create_rectangle(
+            BOARD_MARGIN - glow, BOARD_MARGIN - glow,
+            BOARD_MARGIN + BOARD_W + glow, BOARD_MARGIN + BOARD_H + glow,
+            fill="", outline=C_BOARD_GLOW, width=glow,
+        )
+        self.canvas.create_rectangle(
+            BOARD_MARGIN + BOARD_W + GUTTER_W - glow, BOARD_MARGIN - glow,
+            CANVAS_W + glow, BOARD_MARGIN + BOARD_H + glow,
+            fill="", outline=C_BOARD_GLOW, width=glow,
+        )
+
         # ── Permanent board background rectangles ───────────────────────────
         self.canvas.create_rectangle(
             BOARD_MARGIN, BOARD_MARGIN,
@@ -154,14 +173,17 @@ class App:
         self._game_items: list[int] = []   # canvas ids to delete on reset
 
         # ── Side-panel buttons (created once, shown/hidden per screen) ──────
-        btn_x = BOARD_MARGIN + BOARD_W + 14
+        # Centred in the gutter between the two boards, with margins on
+        # both sides so the text never overlaps either board's grid.
+        gutter_left = BOARD_MARGIN + BOARD_W
+        btn_x = gutter_left + GUTTER_W // 2   # centre of the gutter
 
         self._btn_show_p1 = make_button(
             self.root,
             "👁  Показати Ігрок №1",
             self._show_ships_p1,
             font=FONT_BTN,
-            width=22,
+            width=20,
             height=1,
         )
         self._btn_show_p2 = make_button(
@@ -169,7 +191,7 @@ class App:
             "👁  Показати Ігрок №2",
             self._show_ships_p2,
             font=FONT_BTN,
-            width=22,
+            width=20,
             height=1,
         )
         self._btn_restart = make_button(
@@ -177,7 +199,7 @@ class App:
             "🔄  Почати заново",
             self._restart_game,
             font=FONT_BTN,
-            width=22,
+            width=20,
             height=1,
         )
         self._btn_menu = make_button(
@@ -187,7 +209,7 @@ class App:
             bg=C_BTN_PURPLE,
             hover_bg=C_BTN_PURPLE_H,
             font=FONT_BTN,
-            width=22,
+            width=20,
             height=1,
         )
 
@@ -197,7 +219,7 @@ class App:
             self._btn_restart,
             self._btn_menu,
         ]):
-            btn.place(x=btn_x, y=BOARD_MARGIN + 40 + i * 56)
+            btn.place(x=btn_x, y=BOARD_MARGIN + 40 + i * 56, anchor="n")
 
         # ── Game state ──────────────────────────────────────────────────────
         self._game: Optional[Game] = None
@@ -222,6 +244,38 @@ class App:
         """Start the Tkinter event loop."""
         self.root.mainloop()
 
+    # ── Background drawing ──────────────────────────────────────────────────────
+
+    def _draw_space_background(self) -> None:
+        """Draw a soft nebula glow plus a starfield across the whole canvas.
+
+        Uses a fixed random seed so the layout is identical every run (keeps
+        screenshots / the diploma demo reproducible) without needing any
+        external image files.
+        """
+        rng = random.Random(STAR_SEED)
+
+        # Soft nebula glow patches — large, very dim ovals.
+        for _ in range(NEBULA_BLOB_COUNT):
+            cx = rng.randint(0, CANVAS_W)
+            cy = rng.randint(0, CANVAS_H)
+            r = rng.randint(80, 180)
+            self.canvas.create_oval(
+                cx - r, cy - r, cx + r, cy + r,
+                fill=C_BG_NEBULA, outline="",
+            )
+
+        # Stars: mostly dim, a few bright "twinkle" stars.
+        for _ in range(STAR_COUNT):
+            x = rng.randint(0, CANVAS_W)
+            y = rng.randint(0, CANVAS_H)
+            bright = rng.random() < 0.15
+            size = rng.choice([1, 1, 1, 2]) if not bright else rng.choice([2, 3])
+            color = C_STAR_BRIGHT if bright else C_STAR_DIM
+            self.canvas.create_oval(
+                x, y, x + size, y + size, fill=color, outline="",
+            )
+
     # ── Grid drawing ──────────────────────────────────────────────────────────
 
     def _draw_grid(self, offset_x: int) -> None:
@@ -236,20 +290,24 @@ class App:
             self.canvas.create_line(offset_x, y, offset_x + BOARD_W, y,
                                     fill=C_GRID, width=2)
 
-        # Column letters (A, B, C, ...) centred above each column.
+        # Column letters (A, B, C, ...) centred above each column, with
+        # room to breathe so they never touch the grid's top edge.
+        label_y = max(12, top - 14)
         for col in range(GRID_COLS):
             letter = chr(ord("A") + col)
             cx = offset_x + col * CELL_SIZE + CELL_SIZE // 2
             self.canvas.create_text(
-                cx, top - BOARD_MARGIN // 2, text=letter, fill=C_CELL_COORD,
+                cx, label_y, text=letter, fill=C_CELL_COORD,
                 font=FONT_COORD, anchor="center",
             )
 
-        # Row numbers (1-10) centred to the left of each row.
+        # Row numbers (1-10) centred to the left of each row, likewise
+        # offset clear of the grid's left edge.
+        label_x = max(12, offset_x - 16)
         for row in range(GRID_ROWS):
             cy = top + row * CELL_SIZE + CELL_SIZE // 2
             self.canvas.create_text(
-                offset_x - BOARD_MARGIN // 2, cy, text=str(row + 1), fill=C_CELL_COORD,
+                label_x, cy, text=str(row + 1), fill=C_CELL_COORD,
                 font=FONT_COORD, anchor="center",
             )
 
@@ -362,11 +420,12 @@ class App:
         self._update_turn_labels()
 
     def _show_game_buttons(self) -> None:
-        btn_x = BOARD_MARGIN + BOARD_W + 14
-        self._btn_show_p1.place(x=btn_x, y=BOARD_MARGIN + 40)
-        self._btn_show_p2.place(x=btn_x, y=BOARD_MARGIN + 96)
-        self._btn_restart.place(x=btn_x, y=BOARD_MARGIN + 152)
-        self._btn_menu.place(x=btn_x, y=BOARD_MARGIN + 208)
+        gutter_left = BOARD_MARGIN + BOARD_W
+        btn_x = gutter_left + GUTTER_W // 2
+        self._btn_show_p1.place(x=btn_x, y=BOARD_MARGIN + 40, anchor="n")
+        self._btn_show_p2.place(x=btn_x, y=BOARD_MARGIN + 96, anchor="n")
+        self._btn_restart.place(x=btn_x, y=BOARD_MARGIN + 152, anchor="n")
+        self._btn_menu.place(x=btn_x, y=BOARD_MARGIN + 208, anchor="n")
 
     def _hide_game_buttons(self) -> None:
         for btn in [self._btn_show_p1, self._btn_show_p2,
@@ -630,7 +689,7 @@ class App:
             self._game_items.append(border_id)
 
     def _draw_all_ships(self, board: str) -> None:
-        """Reveal all ships on *board* (used by debug buttons)."""
+        """Reveal all ships on *board* as sprites (used by debug buttons)."""
         if self._game is None:
             return
         source = self._game.board_p1 if board == "left" else self._game.board_p2
@@ -638,17 +697,92 @@ class App:
         oy = self._offset_y()
 
         for ship in source.ships:
-            for r, c in ship.cells():
-                was_hit = source.is_hit(r, c)
-                color = C_SHIP_HIT if was_hit else C_SHIP_INTACT
-                item_id = self.canvas.create_rectangle(
-                    ox + c * CELL_SIZE + 2,
-                    oy + r * CELL_SIZE + 2,
-                    ox + c * CELL_SIZE + CELL_SIZE - 2,
-                    oy + r * CELL_SIZE + CELL_SIZE - 2,
-                    fill=color, outline="",
-                )
-                self._game_items.append(item_id)
+            self._draw_ship_sprite(ship, source, ox, oy)
+
+    def _draw_ship_sprite(self, ship, board, ox: int, oy: int) -> None:
+        """Draw one ship as a stylised hull sprite spanning all of its cells.
+
+        The hull is a rounded body with a lighter deck stripe, a pointed
+        bow at one end, and a row of small "window" lights. Cells that have
+        been hit are tinted with C_SHIP_HIT individually so hit/intact
+        status stays readable even on a multi-cell ship.
+        """
+        cells = ship.cells()
+        r0, c0 = cells[0]
+
+        x0 = ox + c0 * CELL_SIZE
+        y0 = oy + r0 * CELL_SIZE
+        if ship.horizontal:
+            x1 = ox + (c0 + ship.length) * CELL_SIZE
+            y1 = y0 + CELL_SIZE
+        else:
+            x1 = x0 + CELL_SIZE
+            y1 = oy + (r0 + ship.length) * CELL_SIZE
+
+        pad = max(3, CELL_SIZE // 10)
+        bow = max(6, CELL_SIZE // 3)   # length of the pointed bow tip
+
+        # 1) Per-cell tint so hit cells show green even within one hull.
+        for r, c in cells:
+            cx0 = ox + c * CELL_SIZE
+            cy0 = oy + r * CELL_SIZE
+            color = C_SHIP_HIT if board.is_hit(r, c) else C_SHIP_INTACT
+            self._game_items.append(self.canvas.create_rectangle(
+                cx0 + pad, cy0 + pad,
+                cx0 + CELL_SIZE - pad, cy0 + CELL_SIZE - pad,
+                fill=color, outline="",
+            ))
+
+        # 2) Hull outline as a single polygon spanning the whole ship, with
+        #    a pointed bow on the "forward" end (right for horizontal,
+        #    bottom for vertical).
+        hx0, hy0, hx1, hy1 = x0 + pad, y0 + pad, x1 - pad, y1 - pad
+        if ship.horizontal:
+            points = [
+                hx0, hy0,
+                hx1 - bow, hy0,
+                hx1, (hy0 + hy1) / 2,
+                hx1 - bow, hy1,
+                hx0, hy1,
+            ]
+        else:
+            points = [
+                hx0, hy0,
+                hx1, hy0,
+                hx1, hy1 - bow,
+                (hx0 + hx1) / 2, hy1,
+                hx0, hy1 - bow,
+            ]
+        self._game_items.append(self.canvas.create_polygon(
+            points, outline=C_SHIP_OUTLINE, width=2, fill="",
+        ))
+
+        # 3) Lighter deck stripe running down the centre of the hull.
+        stripe = max(3, CELL_SIZE // 6)
+        if ship.horizontal:
+            scy = (hy0 + hy1) / 2
+            self._game_items.append(self.canvas.create_line(
+                hx0 + bow // 2, scy, hx1 - bow, scy,
+                fill=C_SHIP_DECK, width=stripe,
+            ))
+        else:
+            scx = (hx0 + hx1) / 2
+            self._game_items.append(self.canvas.create_line(
+                scx, hy0 + bow // 2, scx, hy1 - bow,
+                fill=C_SHIP_DECK, width=stripe,
+            ))
+
+        # 4) Small porthole/window dots, one per cell (skip the bow cell).
+        win_r = max(2, CELL_SIZE // 14)
+        for i, (r, c) in enumerate(cells):
+            if i == ship.length - 1:
+                continue  # bow cell stays clear of windows
+            wx = ox + c * CELL_SIZE + CELL_SIZE // 2
+            wy = oy + r * CELL_SIZE + CELL_SIZE // 2
+            self._game_items.append(self.canvas.create_oval(
+                wx - win_r, wy - win_r, wx + win_r, wy + win_r,
+                fill=C_SHIP_WINDOW, outline="",
+            ))
 
     # ── Button actions ────────────────────────────────────────────────────────
 
