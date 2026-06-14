@@ -1,0 +1,28 @@
+# ─── Python ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+.eggs/
+
+# ─── Virtual environments ───────────────────────────────────────────────
+.venv/
+venv/
+env/
+
+# ─── PyInstaller build artifacts ────────────────────────────────────────
+build/
+dist/
+*.spec.bak
+
+# Keep the tracked spec file used by the release workflow
+!MorskyiBiy.spec
+
+# ─── OS / editor junk ────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
