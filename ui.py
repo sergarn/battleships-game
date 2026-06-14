@@ -42,6 +42,7 @@ from config import (
     GameMode, Difficulty,
 )
 from game import Game, EVT_MISS, EVT_HIT, EVT_SUNK, EVT_SUNK_ALL
+from sound import SoundPlayer
 
 
 # ─── Helper: styled button factory ────────────────────────────────────────────
@@ -91,6 +92,9 @@ class App:
         self.root.resizable(False, False)
         self.root.wm_attributes("-topmost", 1)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        # ── Sound effects (hit / miss / sunk) ────────────────────────────────
+        self.sounds = SoundPlayer()
 
         # ── Canvas (single drawing surface for everything) ──────────────────
         self.canvas = tk.Canvas(
@@ -520,6 +524,8 @@ class App:
         except ValueError:
             return  # Already shot here — ignore silently.
 
+        self._play_sound_for_event(state.event)
+
         # Draw the result on the correct board.
         if state.shooter == "p1":
             self._draw_shot(row, col, board="right",
@@ -579,6 +585,8 @@ class App:
         except Exception:
             return
 
+        self._play_sound_for_event(state.event)
+
         self._draw_shot(
             state.target_row, state.target_col,
             board="left",
@@ -607,6 +615,17 @@ class App:
             and self._game.current_turn == "p2"
         ):
             self.root.after(600, self._bot_turn)
+
+    # ── Sound helper ─────────────────────────────────────────────────────────
+
+    def _play_sound_for_event(self, event: str) -> None:
+        """Play the appropriate sound effect for a GameState event."""
+        if event == EVT_SUNK_ALL or event == EVT_SUNK:
+            self.sounds.play_sunk()
+        elif event == EVT_HIT:
+            self.sounds.play_hit()
+        elif event == EVT_MISS:
+            self.sounds.play_miss()
 
     # ── Drawing helpers ───────────────────────────────────────────────────────
 
@@ -700,12 +719,18 @@ class App:
             self._draw_ship_sprite(ship, source, ox, oy)
 
     def _draw_ship_sprite(self, ship, board, ox: int, oy: int) -> None:
-        """Draw one ship as a stylised hull sprite spanning all of its cells.
+        """Draw one ship as a single fused hull sprite spanning all of its cells.
 
-        The hull is a rounded body with a lighter deck stripe, a pointed
-        bow at one end, and a row of small "window" lights. Cells that have
-        been hit are tinted with C_SHIP_HIT individually so hit/intact
-        status stays readable even on a multi-cell ship.
+        Layers (back to front):
+          1. Solid hull polygon (one shape for the whole ship — looks like
+             one vessel, not separate cell squares).
+          2. Lighter deck stripe down the centre.
+          3. A small bridge/superstructure block for ships of length >= 2.
+          4. A mast/antenna line on the bridge.
+          5. Porthole/window dots along the hull.
+          6. Hit overlay: a stippled red-ish tint over any cell that has
+             been hit, so damage is visible without breaking up the hull.
+          7. Hull outline drawn last so it stays crisp on top of everything.
         """
         cells = ship.cells()
         r0, c0 = cells[0]
@@ -720,23 +745,11 @@ class App:
             y1 = oy + (r0 + ship.length) * CELL_SIZE
 
         pad = max(3, CELL_SIZE // 10)
-        bow = max(6, CELL_SIZE // 3)   # length of the pointed bow tip
-
-        # 1) Per-cell tint so hit cells show green even within one hull.
-        for r, c in cells:
-            cx0 = ox + c * CELL_SIZE
-            cy0 = oy + r * CELL_SIZE
-            color = C_SHIP_HIT if board.is_hit(r, c) else C_SHIP_INTACT
-            self._game_items.append(self.canvas.create_rectangle(
-                cx0 + pad, cy0 + pad,
-                cx0 + CELL_SIZE - pad, cy0 + CELL_SIZE - pad,
-                fill=color, outline="",
-            ))
-
-        # 2) Hull outline as a single polygon spanning the whole ship, with
-        #    a pointed bow on the "forward" end (right for horizontal,
-        #    bottom for vertical).
+        bow = max(8, CELL_SIZE // 3)   # length of the pointed bow tip
         hx0, hy0, hx1, hy1 = x0 + pad, y0 + pad, x1 - pad, y1 - pad
+
+        # 1) Hull polygon — one continuous shape with a pointed bow on the
+        #    "forward" end (right for horizontal ships, bottom for vertical).
         if ship.horizontal:
             points = [
                 hx0, hy0,
@@ -754,25 +767,50 @@ class App:
                 hx0, hy1 - bow,
             ]
         self._game_items.append(self.canvas.create_polygon(
-            points, outline=C_SHIP_OUTLINE, width=2, fill="",
+            points, fill=C_SHIP_INTACT, outline="",
         ))
 
-        # 3) Lighter deck stripe running down the centre of the hull.
+        # 2) Lighter deck stripe running down the centre of the hull.
         stripe = max(3, CELL_SIZE // 6)
         if ship.horizontal:
             scy = (hy0 + hy1) / 2
             self._game_items.append(self.canvas.create_line(
-                hx0 + bow // 2, scy, hx1 - bow, scy,
-                fill=C_SHIP_DECK, width=stripe,
+                hx0 + bow // 3, scy, hx1 - bow, scy,
+                fill=C_SHIP_DECK, width=stripe, capstyle=tk.ROUND,
             ))
         else:
             scx = (hx0 + hx1) / 2
             self._game_items.append(self.canvas.create_line(
-                scx, hy0 + bow // 2, scx, hy1 - bow,
-                fill=C_SHIP_DECK, width=stripe,
+                scx, hy0 + bow // 3, scx, hy1 - bow,
+                fill=C_SHIP_DECK, width=stripe, capstyle=tk.ROUND,
             ))
 
-        # 4) Small porthole/window dots, one per cell (skip the bow cell).
+        # 3) Bridge / superstructure block — a small raised rectangle near
+        #    the stern (opposite end from the bow), only for length >= 2.
+        if ship.length >= 2:
+            bridge_size = CELL_SIZE - 2 * pad - stripe
+            if ship.horizontal:
+                bx0 = hx0 + stripe
+                bx1 = bx0 + bridge_size
+                by0 = hy0 + (hy1 - hy0 - bridge_size) / 2
+                by1 = by0 + bridge_size
+            else:
+                by0 = hy0 + stripe
+                by1 = by0 + bridge_size
+                bx0 = hx0 + (hx1 - hx0 - bridge_size) / 2
+                bx1 = bx0 + bridge_size
+            self._game_items.append(self.canvas.create_rectangle(
+                bx0, by0, bx1, by1,
+                fill=C_SHIP_DECK, outline=C_SHIP_OUTLINE, width=1,
+            ))
+            # 4) Mast/antenna sticking up from the bridge.
+            mcx = (bx0 + bx1) / 2
+            self._game_items.append(self.canvas.create_line(
+                mcx, by0, mcx, by0 - max(4, CELL_SIZE // 8),
+                fill=C_SHIP_OUTLINE, width=2,
+            ))
+
+        # 5) Porthole/window dots, one per cell (skip the bow cell).
         win_r = max(2, CELL_SIZE // 14)
         for i, (r, c) in enumerate(cells):
             if i == ship.length - 1:
@@ -783,6 +821,23 @@ class App:
                 wx - win_r, wy - win_r, wx + win_r, wy + win_r,
                 fill=C_SHIP_WINDOW, outline="",
             ))
+
+        # 6) Hit overlay — stippled tint over individual damaged cells so
+        #    the hull stays one shape but damage is still visible.
+        for r, c in cells:
+            if board.is_hit(r, c):
+                cx0 = ox + c * CELL_SIZE
+                cy0 = oy + r * CELL_SIZE
+                self._game_items.append(self.canvas.create_rectangle(
+                    cx0 + pad, cy0 + pad,
+                    cx0 + CELL_SIZE - pad, cy0 + CELL_SIZE - pad,
+                    fill=C_SHIP_HIT, outline="", stipple="gray50",
+                ))
+
+        # 7) Crisp hull outline on top of everything.
+        self._game_items.append(self.canvas.create_polygon(
+            points, fill="", outline=C_SHIP_OUTLINE, width=2,
+        ))
 
     # ── Button actions ────────────────────────────────────────────────────────
 

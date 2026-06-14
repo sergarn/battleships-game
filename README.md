@@ -36,6 +36,7 @@ battleship/
 ├── ai.py         – Computer opponent (Hunt-and-Target strategy)
 ├── game.py       – Game-state machine, turn management
 ├── ui.py         – Tkinter interface (menu, game screen, animations)
+├── sound.py      – Synthesised hit/miss/sunk sound effects (winsound)
 ├── MorskyiBiy.spec – PyInstaller build configuration
 ├── requirements.txt – build-time dependencies (PyInstaller)
 ├── .github/workflows/release.yml – CI build & release automation
@@ -179,7 +180,8 @@ Open `config.py` to change:
 
 ## Possible Future Enhancements
 
-- [ ] Sound effects (via `pygame.mixer` or `playsound`)
+- [x] Sound effects (synthesised WAV clips played via the standard-library
+  `winsound` module on Windows — see `sound.py`)
 - [ ] Animated hit/sink explosions (frame-by-frame canvas drawing)
 - [ ] Save / load game state to JSON
 - [ ] Network multiplayer (via `socket`)
