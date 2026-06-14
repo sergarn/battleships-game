@@ -1,0 +1,5 @@
+# No third-party runtime dependencies — the game uses only the
+# Python standard library (tkinter).
+#
+# Build-time only (used to produce the .exe via PyInstaller):
+pyinstaller>=6.0
