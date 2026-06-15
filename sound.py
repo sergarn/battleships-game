@@ -1,24 +1,17 @@
 """
-sound.py — Lightweight, cross-platform sound effects for hits and misses.
+sound.py — Sound effects for hits, misses, and sunk ships.
 
-Design goals
-------------
-* Zero third-party dependencies (keeps the PyInstaller build simple —
-  no extra ``--add-data`` for audio assets).
-* No bundled audio files — short WAV clips are *synthesised* at startup
-  using only the standard-library ``wave``, ``struct``, and ``math``
-  modules, then kept in memory.
-* Works cross-platform:
-    - Windows: played via the standard-library ``winsound`` module,
-      straight from memory (``SND_MEMORY | SND_ASYNC``, no temp files).
-    - macOS: played via the built-in ``afplay`` command-line tool.
-    - Linux: played via whichever of ``paplay``, ``aplay``, ``play``
-      (SoX), or ``ffplay`` is available on the system.
-  On macOS/Linux the synthesised clips are written once to small
-  temporary WAV files (external players need a file path), then played
-  back asynchronously so the game never blocks while a sound plays.
-* If no usable playback method can be found, playback becomes a safe
-  no-op so the game still runs fine — only the sound is skipped.
+Design
+------
+* No bundled audio files — short WAV clips are *synthesised* at
+  startup using only the standard-library ``wave``, ``struct``, and
+  ``math`` modules, then kept in memory.
+* Playback is handled by ``pygame.mixer``, which works cross-platform
+  (Windows, macOS, Linux) via SDL2's audio backends — this is the only
+  third-party dependency the game has.
+* If pygame isn't installed, or no audio device is available (e.g. a
+  headless CI machine), playback becomes a safe no-op so the game
+  still runs fine — only the sound is skipped.
 
 Usage
 -----
@@ -32,41 +25,19 @@ Usage
 
 from __future__ import annotations
 
-import atexit
 import io
 import math
-import os
-import shutil
 import struct
-import subprocess
-import tempfile
+import sys
 import wave
 
-# Import winsound at module level (not inside a function) so PyInstaller's
-# dependency analyzer detects and bundles it into the .exe. winsound only
-# exists on Windows, so this is wrapped in a try/except — on other
-# platforms ``winsound`` stays ``None`` and the POSIX playback path
-# (see below) is used instead.
 try:
-    import winsound
-except ImportError:  # pragma: no cover - only triggers on non-Windows
-    winsound = None  # type: ignore[assignment]
+    import pygame
+except ImportError:  # pragma: no cover - exercised when pygame is missing
+    pygame = None  # type: ignore[assignment]
 
 
 SAMPLE_RATE = 22_050   # Hz — plenty for short, simple effects
-
-# Command-line audio players to try on macOS / Linux, in order of
-# preference. Each entry is (executable name, extra CLI args) needed to
-# play a WAV file without printing anything to the terminal. All of
-# these exit on their own once playback finishes, and are launched
-# asynchronously so the game never blocks.
-_POSIX_PLAYERS: list[tuple[str, list[str]]] = [
-    ("afplay", []),                                              # macOS
-    ("paplay", []),                                              # Linux / PulseAudio / PipeWire
-    ("aplay", ["-q"]),                                           # Linux / ALSA
-    ("play", ["-q"]),                                            # Linux / SoX
-    ("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet"]),  # last resort
-]
 
 
 def _tone(freq: float, duration: float, volume: float = 0.5,
@@ -147,132 +118,79 @@ def _make_sunk_sound() -> bytes:
     return _samples_to_wav_bytes(_mix(rumble, noise))
 
 
-def _find_posix_player() -> list[str] | None:
-    """Return the argv prefix for the first available command-line audio
-    player on macOS/Linux, or ``None`` if none of the candidates exist."""
-    for exe, extra_args in _POSIX_PLAYERS:
-        path = shutil.which(exe)
-        if path:
-            return [path, *extra_args]
-    return None
-
-
 class SoundPlayer:
-    """Generates and plays the game's sound effects.
+    """Generates and plays the game's sound effects via ``pygame.mixer``.
 
-    All clips are synthesised once at construction time and kept as raw
-    WAV bytes in memory.
+    All clips are synthesised once at construction time as in-memory
+    WAV data and wrapped in ``pygame.mixer.Sound`` objects. Calling
+    ``.play()`` on a ``Sound`` is non-blocking, so sound effects never
+    freeze the UI.
 
-    Playback strategy:
-      * Windows — ``winsound.PlaySound`` with ``SND_MEMORY | SND_ASYNC``,
-        played directly from the in-memory bytes.
-      * macOS/Linux — the WAV bytes are written once to small temporary
-        files, then played asynchronously via an available
-        command-line player (``afplay``, ``paplay``, ``aplay``, ``play``,
-        or ``ffplay``).
-      * If neither is possible, playback is a no-op so the game still
-        runs fine — only the sound is skipped.
+    If pygame is missing, or ``pygame.mixer.init()`` fails (e.g. no
+    audio device on a headless machine), every method becomes a no-op
+    and ``self.enabled`` is ``False`` — the game keeps running silently.
     """
 
     def __init__(self, enabled: bool = True) -> None:
-        self.enabled = enabled
+        self.enabled = enabled and pygame is not None
 
-        self._hit_wav: bytes = b""
-        self._miss_wav: bytes = b""
-        self._sunk_wav: bytes = b""
+        self._hit_sound: "pygame.mixer.Sound | None" = None
+        self._miss_sound: "pygame.mixer.Sound | None" = None
+        self._sunk_sound: "pygame.mixer.Sound | None" = None
 
-        # Used only on macOS/Linux (paths to temp WAV files).
-        self._hit_path: str | None = None
-        self._miss_path: str | None = None
-        self._sunk_path: str | None = None
-        self._posix_player: list[str] | None = None
-        self._temp_dir: str | None = None
+        if not enabled:
+            return
 
-        # Keep a reference to whichever buffer is currently playing on
-        # Windows. SND_ASYNC | SND_MEMORY plays from this buffer in the
-        # background; if Python garbage-collects the bytes object while
-        # it's still playing, Windows can fail silently or play garbage.
-        # Holding a reference here keeps the buffer alive for the
-        # duration.
-        self._now_playing: bytes = b""
-
-        if not self.enabled:
+        if pygame is None:
+            print(
+                "sound.py: pygame is not installed — sound effects are "
+                "disabled. Run 'pip install -r requirements.txt' to enable "
+                "them.",
+                file=sys.stderr,
+            )
             return
 
         try:
-            self._hit_wav = _make_hit_sound()
-            self._miss_wav = _make_miss_sound()
-            self._sunk_wav = _make_sunk_sound()
-        except Exception:
-            # If anything goes wrong generating audio, disable sound
-            # rather than crash the game.
-            self.enabled = False
-            return
-
-        if winsound is not None:
-            # Windows: nothing further to set up — playback reads
-            # straight from the in-memory WAV bytes.
-            return
-
-        # macOS/Linux: find a player and write the clips to temp files.
-        self._posix_player = _find_posix_player()
-        if self._posix_player is None:
-            # No known audio player on this system — disable gracefully.
+            if not pygame.mixer.get_init():
+                # Mono, matching the sample rate the WAV clips are
+                # synthesised at, to avoid any on-the-fly resampling.
+                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=1)
+        except Exception as exc:  # pragma: no cover - depends on host audio
+            print(f"sound.py: audio device unavailable, sound effects "
+                  f"disabled ({exc})", file=sys.stderr)
             self.enabled = False
             return
 
         try:
-            self._temp_dir = tempfile.mkdtemp(prefix="morskyi_biy_sfx_")
-            self._hit_path = self._write_temp_wav("hit", self._hit_wav)
-            self._miss_path = self._write_temp_wav("miss", self._miss_wav)
-            self._sunk_path = self._write_temp_wav("sunk", self._sunk_wav)
-            atexit.register(self._cleanup_temp_files)
-        except Exception:
+            # pygame.mixer.Sound can load directly from an in-memory WAV
+            # file (a seekable, file-like object) — SDL_mixer takes care
+            # of resampling/converting to the mixer's actual format, so
+            # this works regardless of how the mixer was initialised.
+            self._hit_sound = pygame.mixer.Sound(file=io.BytesIO(_make_hit_sound()))
+            self._miss_sound = pygame.mixer.Sound(file=io.BytesIO(_make_miss_sound()))
+            self._sunk_sound = pygame.mixer.Sound(file=io.BytesIO(_make_sunk_sound()))
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"sound.py: failed to load sound effects, disabling "
+                  f"({exc})", file=sys.stderr)
             self.enabled = False
 
-    def _write_temp_wav(self, label: str, wav_bytes: bytes) -> str:
-        """Write *wav_bytes* to ``<temp_dir>/<label>.wav`` and return its
-        path."""
-        assert self._temp_dir is not None
-        path = os.path.join(self._temp_dir, f"{label}.wav")
-        with open(path, "wb") as f:
-            f.write(wav_bytes)
-        return path
-
-    def _cleanup_temp_files(self) -> None:
-        if self._temp_dir and os.path.isdir(self._temp_dir):
-            shutil.rmtree(self._temp_dir, ignore_errors=True)
-
-    def _play(self, wav_bytes: bytes, path: str | None) -> None:
-        if not self.enabled:
+    def _play(self, sound: "pygame.mixer.Sound | None") -> None:
+        if not self.enabled or sound is None:
             return
         try:
-            if winsound is not None:
-                if not wav_bytes:
-                    return
-                self._now_playing = wav_bytes
-                winsound.PlaySound(
-                    self._now_playing,
-                    winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
-                )
-            elif self._posix_player and path:
-                subprocess.Popen(
-                    [*self._posix_player, path],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+            sound.play()
         except Exception:
             # Never let audio errors interrupt gameplay.
             pass
 
     def play_hit(self) -> None:
         """Play the 'hit' explosion sound."""
-        self._play(self._hit_wav, self._hit_path)
+        self._play(self._hit_sound)
 
     def play_miss(self) -> None:
         """Play the 'miss' splash sound."""
-        self._play(self._miss_wav, self._miss_path)
+        self._play(self._miss_sound)
 
     def play_sunk(self) -> None:
         """Play the deeper 'ship sunk' explosion sound."""
-        self._play(self._sunk_wav, self._sunk_path)
+        self._play(self._sunk_sound)

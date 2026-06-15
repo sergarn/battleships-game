@@ -8,12 +8,20 @@
 # The GitHub Actions release workflow (.github/workflows/release.yml)
 # uses this same spec file so local and CI builds stay identical.
 
+from PyInstaller.utils.hooks import collect_all
+
+# pygame (sound.py) ships its own SDL2 binaries and data files that
+# PyInstaller's default analysis can miss — collect_all() pulls in
+# everything (binaries, data files, and hidden imports) so the built
+# .exe can actually play audio.
+pygame_datas, pygame_binaries, pygame_hiddenimports = collect_all('pygame')
+
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
-    datas=[],
-    hiddenimports=['winsound'],
+    binaries=pygame_binaries,
+    datas=pygame_datas,
+    hiddenimports=pygame_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

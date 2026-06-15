@@ -36,9 +36,9 @@ battleship/
 ├── ai.py         – Computer opponent (Hunt-and-Target strategy)
 ├── game.py       – Game-state machine, turn management
 ├── ui.py         – Tkinter interface (menu, game screen, animations)
-├── sound.py      – Synthesised hit/miss/sunk sound effects (cross-platform)
+├── sound.py      – Synthesised hit/miss/sunk sound effects (pygame.mixer)
 ├── MorskyiBiy.spec – PyInstaller build configuration
-├── requirements.txt – build-time dependencies (PyInstaller)
+├── requirements.txt – runtime (pygame) and build-time (PyInstaller) deps
 ├── .github/workflows/release.yml – CI build & release automation
 └── README.md     – This file
 ```
@@ -64,10 +64,14 @@ without a display.
 ```bash
 git clone https://github.com/<your-username>/<your-repo>.git
 cd <your-repo>
+pip install -r requirements.txt
 python main.py
 ```
 
-**Requirements:** Python 3.10+, no third-party packages needed to run.
+**Requirements:** Python 3.10+, plus [pygame](https://www.pygame.org/) for
+sound effects (installed via `requirements.txt`). The game itself uses only
+the standard library (Tkinter) — pygame is used solely to play the
+synthesised hit/miss/sunk sounds.
 
 ---
 
@@ -180,9 +184,8 @@ Open `config.py` to change:
 
 ## Possible Future Enhancements
 
-- [x] Sound effects (synthesised WAV clips played via `winsound` on
-  Windows and via `afplay`/`paplay`/`aplay`/`play`/`ffplay` on
-  macOS/Linux — see `sound.py`)
+- [x] Sound effects (synthesised WAV clips played via `pygame.mixer`,
+  cross-platform on Windows/macOS/Linux — see `sound.py`)
 - [ ] Animated hit/sink explosions (frame-by-frame canvas drawing)
 - [ ] Save / load game state to JSON
 - [ ] Network multiplayer (via `socket`)

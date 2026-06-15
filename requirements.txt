@@ -1,5 +1,6 @@
-# No third-party runtime dependencies — the game uses only the
-# Python standard library (tkinter).
-#
+# Runtime dependency — used by sound.py to play the synthesised
+# hit / miss / sunk sound effects on Windows, macOS, and Linux.
+pygame>=2.5
+
 # Build-time only (used to produce the .exe via PyInstaller):
 pyinstaller>=6.0
