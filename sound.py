@@ -28,8 +28,16 @@ from __future__ import annotations
 import io
 import math
 import struct
-import sys
 import wave
+
+# Import winsound at module level (not inside a function) so PyInstaller's
+# dependency analyzer detects and bundles it into the .exe. winsound only
+# exists on Windows, so this is wrapped in a try/except — on other
+# platforms ``winsound`` stays ``None`` and playback becomes a no-op.
+try:
+    import winsound
+except ImportError:  # pragma: no cover - only triggers on non-Windows
+    winsound = None  # type: ignore[assignment]
 
 
 SAMPLE_RATE = 22_050   # Hz — plenty for short, simple effects
@@ -123,11 +131,19 @@ class SoundPlayer:
     """
 
     def __init__(self, enabled: bool = True) -> None:
-        self.enabled = enabled and sys.platform.startswith("win")
+        # Sound is only possible if winsound imported successfully above.
+        self.enabled = enabled and winsound is not None
 
         self._hit_wav: bytes = b""
         self._miss_wav: bytes = b""
         self._sunk_wav: bytes = b""
+
+        # Keep a reference to whichever buffer is currently playing.
+        # SND_ASYNC | SND_MEMORY plays from this buffer in the background;
+        # if Python garbage-collects the bytes object while it's still
+        # playing, Windows can fail silently or play garbage. Holding a
+        # reference here keeps the buffer alive for the duration.
+        self._now_playing: bytes = b""
 
         if self.enabled:
             try:
@@ -140,13 +156,13 @@ class SoundPlayer:
                 self.enabled = False
 
     def _play(self, wav_bytes: bytes) -> None:
-        if not self.enabled or not wav_bytes:
+        if not self.enabled or not wav_bytes or winsound is None:
             return
         try:
-            import winsound
+            self._now_playing = wav_bytes
             winsound.PlaySound(
-                wav_bytes,
-                winsound.SND_MEMORY | winsound.SND_ASYNC,
+                self._now_playing,
+                winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
             )
         except Exception:
             # Never let audio errors interrupt gameplay.
